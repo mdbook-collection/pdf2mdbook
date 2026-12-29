@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +35,22 @@ def _is_toc_section(title: str) -> bool:
     return title.strip().lower() in _TOC_TITLES
 
 
+def fenced_lines(lines: list[str]) -> Iterator[bool]:
+    """Mark code lines, including both fences, even when a shorter fence is nested."""
+    fence = ""
+    for line in lines:
+        stripped = line.lstrip()
+        if fence:
+            if stripped.startswith(fence) and not stripped.rstrip().strip(fence[0]):
+                fence = ""
+            yield True
+        elif match := _FENCE_RE.match(stripped):
+            fence = match[1]
+            yield True
+        else:
+            yield False
+
+
 def _normalize_chapter_headings(md_text: str) -> str:
     """
     Normalize `## Chapter N` + `## Title` pairs (common in LaTeX PDFs) into `# N. Title`,
@@ -43,20 +60,12 @@ def _normalize_chapter_headings(md_text: str) -> str:
     out: list[str] = []
     i = 0
     n = len(lines)
-    in_fence = False
+    in_code = list(fenced_lines(lines))
     skip_toc = False
 
     while i < n:
         line = lines[i]
-        stripped = line.lstrip()
-        if _FENCE_RE.match(stripped):
-            in_fence = not in_fence
-            if not skip_toc:
-                out.append(line)
-            i += 1
-            continue
-
-        if not in_fence:
+        if not in_code[i]:
             m_h = _ANY_HEADING_RE.match(line)
             if m_h:
                 h_title = m_h.group(2).strip()
@@ -90,13 +99,9 @@ def _normalize_chapter_headings(md_text: str) -> str:
 
     # Second pass: promote `## Title` -> `# N. Title` when followed by `## N.1 ...` (and `## 前言` -> `# 前言`)
     heading_indices: list[tuple[int, int, str]] = []
-    in_fence = False
-    for idx, line in enumerate(out):
-        if _FENCE_RE.match(line.lstrip()):
-            in_fence = not in_fence
-            continue
+    for idx, in_fence in enumerate(fenced_lines(out)):
         if not in_fence:
-            m_h = _ANY_HEADING_RE.match(line)
+            m_h = _ANY_HEADING_RE.match(out[idx])
             if m_h:
                 heading_indices.append((idx, len(m_h.group(1)), m_h.group(2).strip()))
 
@@ -134,27 +139,8 @@ def split_markdown_into_chapters(
     cur_title: str | None = None
     cur_lines: list[str] = []
     front_lines: list[str] = []
-    in_fence = False
-    fence_char = ""
-    fence_len = 0
 
-    for line in lines:
-        stripped = line.lstrip()
-        m_fence = _FENCE_RE.match(stripped)
-        if m_fence:
-            marker = m_fence.group(1)
-            if not in_fence:
-                in_fence = True
-                fence_char = marker[0]
-                fence_len = len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len and stripped[len(marker):].strip() == "":
-                in_fence = False
-            if cur_title is None:
-                front_lines.append(line)
-            else:
-                cur_lines.append(line)
-            continue
-
+    for line, in_fence in zip(lines, fenced_lines(lines)):
         if not in_fence:
             m_h1 = _H1_RE.match(line)
             if m_h1:
@@ -194,7 +180,7 @@ def split_markdown_into_chapters(
     return chapters
 
 
-def find_extracted_markdown(input_path: Path) -> tuple[Path, Path]:
+def find_extracted_markdown(input_path: Path, *, exclude_dir: Path | None = None) -> tuple[Path, Path]:
     """
     Locate `(md_file, assets_root)` from either a direct `.md` file
     or an extracted MinerU/Marker output directory.
@@ -206,8 +192,12 @@ def find_extracted_markdown(input_path: Path) -> tuple[Path, Path]:
     if not input_path.is_dir():
         raise FileNotFoundError(f"Input path not found: {input_path}")
 
-    md_candidates = sorted(input_path.rglob("*.md"), key=lambda p: p.stat().st_size, reverse=True)
-    if not md_candidates:
+    # A repeated conversion must not pick its own SUMMARY.md or a generated chapter.
+    candidates = (
+        path for path in input_path.rglob("*.md")
+        if path.is_file() and exclude_dir not in path.parents
+    )
+    md_file = max(candidates, key=lambda p: p.stat().st_size, default=None)
+    if md_file is None:
         raise FileNotFoundError(f"No .md file found under {input_path}")
-    md_file = md_candidates[0]
     return md_file, md_file.parent

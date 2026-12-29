@@ -3,16 +3,17 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pdf2shiroa"
+name = "pdf2mdbook"
 version = "0.1.0"
-description = "Convert PDF books (via MinerU / Marker Markdown) into Shiroa Typst books"
+description = "Convert PDF books (via MinerU / Marker Markdown) into mdBook projects"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 dependencies = []
 
 [project.scripts]
-pdf2shiroa = "pdf2shiroa.cli:main"
+pdf2mdbook = "pdf2mdbook.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["python"]
+[tool.setuptools]
+packages = ["pdf2mdbook"]
+package-dir = { pdf2mdbook = "src" }

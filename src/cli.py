@@ -1,18 +1,18 @@
-"""CLI entrypoint for pdf2shiroa."""
+"""CLI entrypoint for pdf2mdbook."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from pdf2shiroa.converter import convert_extracted_md
-from pdf2shiroa.extractor import extract_pdf
+from .converter import convert_extracted_md
+from .extractor import extract_pdf
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="pdf2shiroa",
-        description="Convert PDF books (via MinerU / Marker) into Shiroa Typst books.",
+        prog="pdf2mdbook",
+        description="Convert PDF books (via MinerU / Marker) into mdBook projects.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -28,16 +28,16 @@ def main(argv: list[str] | None = None) -> int:
         help="MinerU parse tier (default: standard)",
     )
 
-    p_conv = sub.add_parser("convert", help="Convert extracted Markdown directory/file into a Shiroa book")
+    p_conv = sub.add_parser("convert", help="Convert extracted Markdown directory/file into an mdBook project")
     p_conv.add_argument("input_path", type=Path, help="Extracted MinerU/Marker directory or .md file")
-    p_conv.add_argument("-o", "--output", type=Path, required=True, help="Output Shiroa book directory")
+    p_conv.add_argument("-o", "--output", type=Path, required=True, help="Output mdBook project directory")
     p_conv.add_argument("--title", type=str, default=None, help="Book title")
     p_conv.add_argument("--author", action="append", default=[], help="Book author (repeatable)")
     p_conv.add_argument("--repo", type=str, default=None, help="Upstream repository URL")
 
     p_build = sub.add_parser("build", help="Run extract + convert end-to-end")
     p_build.add_argument("pdf_path", type=Path, help="Path to input PDF")
-    p_build.add_argument("-o", "--output", type=Path, required=True, help="Output Shiroa book directory")
+    p_build.add_argument("-o", "--output", type=Path, required=True, help="Output mdBook project directory")
     p_build.add_argument("--work-dir", type=Path, default=None, help="Intermediate extraction directory")
     p_build.add_argument("--backend", choices=["mineru", "marker"], default="mineru")
     p_build.add_argument("--lang", type=str, default=None)
