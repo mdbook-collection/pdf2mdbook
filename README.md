@@ -18,7 +18,7 @@ Install [mdBook](https://rust-lang.github.io/mdBook/guide/installation.html) to 
 
 ```sh
 pdf2mdbook build input.pdf -o output --title "Book Title" --author "Author"
-mdbook serve output
+mdbook serve output --dest-dir "$(mktemp -d)"
 ```
 
 `pdf2mdbook build` runs extraction and conversion. By default the intermediate files for `output` are kept in `.output-extracted/` next to it. Use `--work-dir` to choose a different location.
@@ -28,22 +28,28 @@ To run the steps independently, or reuse an existing extraction, use
 ```sh
 pdf2mdbook extract input.pdf -o extracted --backend mineru
 pdf2mdbook convert extracted -o output --title "Book Title" --repo https://github.com/owner/book
-mdbook build output
+mdbook build output --dest-dir "$(mktemp -d)"
 ```
 
 Both `build` and `convert` accept repeated `--author` flags and an optional `--repo` link for the book. Pass a specific Markdown file to `convert` if the extraction contains multiple books. With a directory input, the converter selects the largest `.md` file recursively.
 
 ## Output
 
+Both `build` and `convert` default to `--depth 2`. Chapters with sections
+get a directory and an introduction page. Use `--depth 1` for one file per
+chapter, or `--depth 3` to split subsections. Generate into a fresh directory
+when changing depth.
+
 ```text
 output/
 ├── book.toml
-├── src/
-│   ├── SUMMARY.md
-│   ├── 01-introduction.md
-│   ├── 02-basics.md
-│   └── images/
-└── book/                    # HTML produced by mdbook build
+└── src/
+    ├── SUMMARY.md
+    ├── 01-introduction.md
+    ├── 02-basics/
+    │   ├── index.md
+    │   └── 01-definitions.md
+    └── images/
 ```
 
 - The converter removes recognized table-of-contents sections and splits at top-level headings. It also recognizes some English and Chinese chapter-number patterns. Text before the first chapter becomes an Introduction.

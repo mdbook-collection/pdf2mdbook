@@ -51,7 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     p_build.add_argument("--author", action="append", default=[])
     p_build.add_argument("--repo", type=str, default=None)
 
+    for command in (p_conv, p_build):
+        command.add_argument("--depth", type=int, default=2, help="1 chapters, 2 sections (default), 3 subsections")
     args = parser.parse_args(argv)
+    if args.command != "extract" and args.depth < 1:
+        parser.error("--depth must be positive")
     if args.command == "extract":
         extract_pdf(args.pdf_path, args.output, backend=args.backend, lang=args.lang, tier=args.tier)
         return 0
@@ -62,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             title=args.title,
             authors=args.author,
             repository=args.repo,
+            depth=args.depth,
         )
         return 0
     if args.command == "build":
@@ -73,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             title=args.title,
             authors=args.author,
             repository=args.repo,
+            depth=args.depth,
         )
         return 0
     return 1

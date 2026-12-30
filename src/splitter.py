@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 _H1_RE = re.compile(r"^#\s+(.+?)\s*$")
@@ -178,6 +178,51 @@ def split_markdown_into_chapters(
             )
         )
     return chapters
+
+
+@dataclass
+class Page:
+    title: str
+    stem: str
+    level: int
+    lines: list[str] = field(default_factory=list)
+    anchors: list[str] = field(default_factory=list)
+    children: list[Page] = field(default_factory=list)
+
+    @property
+    def path(self) -> str:
+        return self.stem + ("/index.md" if self.children else ".md")
+
+
+def split_sections(chapter: PdfChapter, depth: int) -> list[Page]:
+    """Keep the lead on the parent page and promote headings relative to each leaf."""
+    root = Page(chapter.title, chapter.slug, 1)
+    pages = [root]
+    stack = [root]
+    lines = chapter.markdown.splitlines()
+    for line, code in zip(lines, fenced_lines(lines)):
+        if not code and (heading := _ANY_HEADING_RE.match(line)):
+            level = len(heading[1])
+            title = heading[2]
+            explicit = re.search(r" \{#([^}]+)\}$", title)
+            if explicit:
+                title = title[:explicit.start()]
+            while stack[-1].level >= level and len(stack) > 1:
+                stack.pop()
+            if 1 < level <= depth:
+                parent = stack[-1]
+                slug = _slugify(len(parent.children) + 1, title)
+                page = Page(title, f"{parent.stem}/{slug}", level)
+                parent.children.append(page)
+                stack.append(page)
+                pages.append(page)
+            elif level == 1:
+                root.title = title
+            anchor = explicit[1] if explicit else re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+            stack[-1].anchors.append(anchor)
+            line = line[stack[-1].level - 1:]
+        stack[-1].lines.append(line)
+    return pages
 
 
 def find_extracted_markdown(input_path: Path, *, exclude_dir: Path | None = None) -> tuple[Path, Path]:

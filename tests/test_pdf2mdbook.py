@@ -49,7 +49,7 @@ class TestPdf2MdBook(unittest.TestCase):
         result = main([
             "convert", str(self.root / "extracted"), "-o", str(self.out),
             "--title", '逻辑 "入门"', "--author", "A", "--author", "B",
-            "--repo", "https://example.com/book",
+            "--repo", "https://example.com/book", "--depth", "1",
         ])
         self.assertEqual(result, 0)
         config = (self.out / "book.toml").read_text(encoding="utf-8")
@@ -73,6 +73,31 @@ class TestPdf2MdBook(unittest.TestCase):
         self.assertEqual((self.src / "cover.webp").read_bytes(), b"webp")
         self.assertIn("![](images/02-2-basics-inline-001.png)", second)
         self.assertEqual((self.src / "images/02-2-basics-inline-001.png").read_bytes(), b"png")
+
+    def test_nested_sections(self):
+        self.md.write_text(
+            "# Start\n\nSee [later](#end).\n\n## First\n\n![Fig](pic.svg)\n"
+            "### Details\n\n`[x](pic.svg)`\n\n~~~md\n## Example\n[x](pic.svg)\n~~~\n\n"
+            "## First\n\n[Home](#start)\n\n# Next\n\n## Finish {#end}\n\nDone."
+        )
+        (self.extracted / "pic.svg").write_text("<svg/>")
+        main(["convert", str(self.md), "-o", str(self.out)])
+        summary = (self.src / "SUMMARY.md").read_text()
+        self.assertIn("- [Start](01-start/index.md)", summary)
+        self.assertIn("  - [First](01-start/02-first.md)", summary)
+        self.assertIn("[later](../02-next/01-finish.md#end)", (self.src / "01-start/index.md").read_text())
+        first = (self.src / "01-start/01-first.md").read_text()
+        self.assertIn("# First\n\n![Fig](../pic.svg)", first)
+        self.assertIn("## Details", first)
+        self.assertIn("`[x](pic.svg)`", first)
+        self.assertIn("## Example\n[x](pic.svg)", first)
+        self.assertIn("[Home](index.md#start)", (self.src / "01-start/02-first.md").read_text())
+        deep = self.root / "deep"
+        convert_extracted_md(self.md, deep, depth=3)
+        self.assertTrue((deep / "src/01-start/01-first/01-details.md").is_file())
+        self.assertIn("../../pic.svg", (deep / "src/01-start/01-first/index.md").read_text())
+        if shutil.which("mdbook"):
+            subprocess.run(["mdbook", "build", str(deep)], check=True)
 
     def test_math_and_code(self):
         code = "````md\n```\n# Contents\n$x$ and ![](data:image/png;base64,cG5n)\n```\n````"
