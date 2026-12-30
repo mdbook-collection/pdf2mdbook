@@ -1,4 +1,4 @@
-"""Convert PDF books (via MinerU / Marker Markdown) into mdBook projects."""
+"""Convert PDF books to mdBook with Marker."""
 
 from .converter import convert_extracted_md
 from .extractor import extract_pdf

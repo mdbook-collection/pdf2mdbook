@@ -1,16 +1,22 @@
 # pdf2mdbook
 
-Convert a PDF or extracted Markdown into an editable [mdBook](https://rust-lang.github.io/mdBook/) project. MinerU or Marker extracts Markdown and images from the PDF. The converter splits the Markdown into chapters and writes the book configuration and table of contents.
+Convert a PDF to an editable [mdBook](https://rust-lang.github.io/mdBook/) project.
+[Marker](https://github.com/datalab-to/marker) extracts Markdown, images and a
+table of contents. The converter uses the heading levels from that table to
+split pages and generate `src/SUMMARY.md`.
 
 ## Install
 
-Use Python 3.11 or later. From the repository root, run
+Use Python 3.11 or later. From the repository root, install the converter
+with Marker and its `marker_single` command.
 
 ```sh
-python3 -m pip install -e .
+python3 -m pip install -e '.[pdf]'
 ```
 
-The Markdown converter uses only the Python standard library. For PDF extraction, install a supported CLI separately and make sure it is on `PATH`. The default backend checks for `mineru-kit`, `mineru`, then `magic-pdf`. Use `--backend marker` for `marker_single`.
+For existing Markdown, `python3 -m pip install -e .` is sufficient. You can also
+install Marker separately and put `marker_single` on `PATH`. The first extraction
+may download models. The conversion step uses only the Python standard library.
 
 Install [mdBook](https://rust-lang.github.io/mdBook/guide/installation.html) to render or preview the generated project.
 
@@ -26,12 +32,38 @@ mdbook serve output --dest-dir "$(mktemp -d)"
 To run the steps independently, or reuse an existing extraction, use
 
 ```sh
-pdf2mdbook extract input.pdf -o extracted --backend mineru
+pdf2mdbook extract input.pdf -o extracted
 pdf2mdbook convert extracted -o output --title "Book Title" --repo https://github.com/owner/book
 mdbook build output --dest-dir "$(mktemp -d)"
 ```
 
-Both `build` and `convert` accept repeated `--author` flags and an optional `--repo` link for the book. Pass a specific Markdown file to `convert` if the extraction contains multiple books. With a directory input, the converter selects the largest `.md` file recursively.
+Both `build` and `extract` let Marker choose the mode by default. Use `--mode`
+to select `auto`, `fast`, `balanced`, `vllm` or `no_ocr`. For a PDF with a reliable
+text layer, try `--mode no_ocr` if the default mode gives every heading the
+same level. This mode can miss equations and scanned content.
+
+## Check the outline
+
+Marker writes `extracted/input/input.md` and `extracted/input/input_meta.json`.
+The converter matches Markdown headings with `table_of_contents` entries in
+document order. Each matched entry supplies its `heading_level`. The shallowest
+level becomes the chapter level, even when Marker starts at level 2.
+Unmatched headings keep their Markdown levels. The converter reports mismatches
+and warns when only one level is available for a nested book.
+
+Review the intermediate files if the outline looks wrong. You can edit
+`heading_level` in the metadata and run `convert` again without processing the PDF.
+With no companion metadata, the converter uses the Markdown `#` headings directly.
+It does not infer levels from chapter numbers or titles.
+
+```sh
+pdf2mdbook convert extracted/input/input.md -o revised --depth 2
+```
+
+If the directory contains multiple books, pass the specific Markdown file.
+Directory conversion prefers a Markdown file with companion metadata, then
+the largest file among equally ranked candidates. Both `build` and `convert`
+accept repeated `--author` flags and an optional `--repo` link.
 
 ## Output
 
@@ -52,7 +84,7 @@ output/
     └── images/
 ```
 
-- The converter removes recognized table-of-contents sections and splits at top-level headings. It also recognizes some English and Chinese chapter-number patterns. Text before the first chapter becomes an Introduction.
+- The converter skips recognized table-of-contents blocks. Text before the first heading becomes an Introduction. Only the mdBook sources and assets go into the output directory.
 - Chapters retain Markdown headings, code, tables and relative image paths. The converter copies `images/`, `figures/`, `assets/` and adjacent image files into `src/`. Embedded Base64 images become files in `src/images/`.
 - The generated project enables [MathJax](https://rust-lang.github.io/mdBook/format/mathjax.html). The converter adapts `$…$`, `$$…$$`, `\(…\)` and `\[…\]` for mdBook while preserving TeX commands. Inline code spans and fenced code blocks are left alone. The default HTML theme loads MathJax from a CDN.
 - Rerunning conversion overwrites the configuration, summary and matching chapter files. Use a separate output directory for each book and keep manual edits under version control.

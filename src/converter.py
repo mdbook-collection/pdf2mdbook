@@ -11,7 +11,7 @@ from itertools import groupby
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from .splitter import Page, fenced_lines, find_extracted_markdown, split_markdown_into_chapters, split_sections
+from .splitter import Page, fenced_lines, find_extracted_markdown, split_pages
 
 
 def _book_toml(title: str, authors: list[str], repository: str | None) -> str:
@@ -134,21 +134,20 @@ def convert_extracted_md(
     repository: str | None = None,
     depth: int = 2,
 ) -> None:
-    """Convert a MinerU/Marker output directory or Markdown file into an mdBook project."""
+    """Convert a Marker output directory or Markdown file into an mdBook project."""
     if depth < 1:
         raise ValueError("Depth must be positive")
     src = output_dir.resolve() / "src"
     exclude_dir = src if input_path.resolve() in src.parents else None
     md_file, root = find_extracted_markdown(input_path, exclude_dir=exclude_dir)
-    chapters = split_markdown_into_chapters(md_file.read_text(encoding="utf-8-sig"))
-    if not chapters:
+    pages = split_pages(md_file, depth)
+    if not pages:
         raise ValueError(f"No content found in {md_file}")
 
     src.mkdir(parents=True, exist_ok=True)
     if root != src:
         _copy_assets(root, src)
 
-    pages = [page for chapter in chapters for page in split_sections(chapter, depth)]
     anchors = {}
     for page in pages:
         for anchor in page.anchors:

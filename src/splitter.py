@@ -1,27 +1,20 @@
-"""Split extracted PDF Markdown into chapters without requiring embedded PDF bookmarks."""
+"""Split Marker Markdown using the heading levels from its companion metadata."""
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 
-_H1_RE = re.compile(r"^#\s+(.+?)\s*$")
-_CHAPTER_LABEL_RE = re.compile(r"^#{1,2}\s+(?:Chapter\s+(\d+)|第\s*(\d+)\s*章)\s*$", re.IGNORECASE)
+logger = logging.getLogger(__name__)
+
 _ANY_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-_SEC_NUM_RE = re.compile(r"^(\d+)\.1(?:\.|\s)")
-_FRONT_TITLES = {"preface", "前言", "序", "序言"}
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 _TOC_TITLES = {"contents", "table of contents", "目录", "目 录"}
-
-
-@dataclass(frozen=True)
-class PdfChapter:
-    slug: str
-    title: str
-    markdown: str
-    is_frontmatter: bool = False
 
 
 def _slugify(idx: int, title: str) -> str:
@@ -29,10 +22,6 @@ def _slugify(idx: int, title: str) -> str:
     if ascii_part:
         return f"{idx:02d}-{ascii_part[:48].rstrip('-')}"
     return f"{idx:02d}-chapter"
-
-
-def _is_toc_section(title: str) -> bool:
-    return title.strip().lower() in _TOC_TITLES
 
 
 def fenced_lines(lines: list[str]) -> Iterator[bool]:
@@ -51,135 +40,6 @@ def fenced_lines(lines: list[str]) -> Iterator[bool]:
             yield False
 
 
-def _normalize_chapter_headings(md_text: str) -> str:
-    """
-    Normalize `## Chapter N` + `## Title` pairs (common in LaTeX PDFs) into `# N. Title`,
-    and strip `## Contents` / `## 目录` TOC blocks.
-    """
-    lines = md_text.splitlines()
-    out: list[str] = []
-    i = 0
-    n = len(lines)
-    in_code = list(fenced_lines(lines))
-    skip_toc = False
-
-    while i < n:
-        line = lines[i]
-        if not in_code[i]:
-            m_h = _ANY_HEADING_RE.match(line)
-            if m_h:
-                h_title = m_h.group(2).strip()
-                if skip_toc:
-                    skip_toc = False
-                if _is_toc_section(h_title):
-                    skip_toc = True
-                    i += 1
-                    continue
-
-            m_ch = _CHAPTER_LABEL_RE.match(line)
-            if m_ch:
-                num = m_ch.group(1) or m_ch.group(2)
-                j = i + 1
-                while j < n and not lines[j].strip():
-                    j += 1
-                if j < n:
-                    m_next = _ANY_HEADING_RE.match(lines[j])
-                    if m_next:
-                        next_title = m_next.group(2).strip()
-                        if not re.match(r"^\d+\.", next_title):
-                            out.append(f"# {num}. {next_title}")
-                        else:
-                            out.append(f"# {next_title}")
-                        i = j + 1
-                        continue
-
-        if not skip_toc:
-            out.append(line)
-        i += 1
-
-    # Second pass: promote `## Title` -> `# N. Title` when followed by `## N.1 ...` (and `## 前言` -> `# 前言`)
-    heading_indices: list[tuple[int, int, str]] = []
-    for idx, in_fence in enumerate(fenced_lines(out)):
-        if not in_fence:
-            m_h = _ANY_HEADING_RE.match(out[idx])
-            if m_h:
-                heading_indices.append((idx, len(m_h.group(1)), m_h.group(2).strip()))
-
-    seen_chaps: set[str] = set()
-    for pos, (line_idx, lvl, title) in enumerate(heading_indices):
-        if lvl in (1, 2) and title.lower() in _FRONT_TITLES:
-            out[line_idx] = f"# {title}"
-        elif lvl in (1, 2) and pos + 1 < len(heading_indices):
-            _, next_lvl, next_title = heading_indices[pos + 1]
-            m_sec = _SEC_NUM_RE.match(next_title)
-            if next_lvl == 2 and m_sec and m_sec.group(1) not in seen_chaps:
-                cnum = m_sec.group(1)
-                seen_chaps.add(cnum)
-                if not re.match(rf"^{cnum}(?:\.|\s)", title):
-                    out[line_idx] = f"# {cnum}. {title}"
-                else:
-                    out[line_idx] = f"# {title}"
-
-    return "\n".join(out)
-
-
-def split_markdown_into_chapters(
-    md_text: str,
-    fallback_title: str = "Introduction",
-    drop_toc: bool = True,
-) -> list[PdfChapter]:
-    """
-    Split a full-book Markdown string (e.g. from MinerU or Marker) at top-level `# ` headings.
-    Respects code fences so `#` comments inside code blocks are never treated as headings.
-    """
-    if drop_toc:
-        md_text = _normalize_chapter_headings(md_text)
-    lines = md_text.splitlines()
-    raw_sections: list[tuple[str, list[str], bool]] = []
-    cur_title: str | None = None
-    cur_lines: list[str] = []
-    front_lines: list[str] = []
-
-    for line, in_fence in zip(lines, fenced_lines(lines)):
-        if not in_fence:
-            m_h1 = _H1_RE.match(line)
-            if m_h1:
-                if cur_title is not None:
-                    raw_sections.append((cur_title, cur_lines, False))
-                elif any(l.strip() for l in front_lines):
-                    raw_sections.append((fallback_title, front_lines, True))
-                    front_lines = []
-                cur_title = m_h1.group(1).strip()
-                cur_lines = [line]
-                continue
-
-        if cur_title is None:
-            front_lines.append(line)
-        else:
-            cur_lines.append(line)
-
-    if cur_title is not None:
-        raw_sections.append((cur_title, cur_lines, False))
-    elif any(l.strip() for l in front_lines):
-        raw_sections.append((fallback_title, front_lines, True))
-
-    chapters: list[PdfChapter] = []
-    chap_idx = 0
-    for title, sec_lines, is_front in raw_sections:
-        if drop_toc and _is_toc_section(title):
-            continue
-        chap_idx += 1
-        chapters.append(
-            PdfChapter(
-                slug=_slugify(chap_idx, title),
-                title=title,
-                markdown="\n".join(sec_lines).strip() + "\n",
-                is_frontmatter=is_front,
-            )
-        )
-    return chapters
-
-
 @dataclass
 class Page:
     title: str
@@ -194,33 +54,108 @@ class Page:
         return self.stem + ("/index.md" if self.children else ".md")
 
 
-def split_sections(chapter: PdfChapter, depth: int) -> list[Page]:
-    """Keep the lead on the parent page and promote headings relative to each leaf."""
-    root = Page(chapter.title, chapter.slug, 1)
-    pages = [root]
-    stack = [root]
-    lines = chapter.markdown.splitlines()
-    for line, code in zip(lines, fenced_lines(lines)):
-        if not code and (heading := _ANY_HEADING_RE.match(line)):
-            level = len(heading[1])
-            title = heading[2]
-            explicit = re.search(r" \{#([^}]+)\}$", title)
-            if explicit:
-                title = title[:explicit.start()]
-            while stack[-1].level >= level and len(stack) > 1:
+def metadata_path(markdown: Path) -> Path:
+    return markdown.with_name(f"{markdown.stem}_meta.json")
+
+
+def _title_key(title: str) -> str:
+    # Marker stores plain text in the TOC but may style or link the Markdown heading.
+    title = re.sub(r" \{#[^}]+\}$", "", title)
+    title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", title)
+    return re.sub(r"[\s*_`\\]+", "", title).casefold()
+
+
+def _apply_marker_levels(headings: dict[int, tuple[int, str]], metadata: Path) -> None:
+    if not metadata.is_file():
+        return
+    try:
+        data = json.loads(metadata.read_text(encoding="utf-8-sig"))
+    except ValueError as exc:
+        raise ValueError(f"Invalid Marker metadata in {metadata}: {exc}") from exc
+    toc = data.get("table_of_contents") if isinstance(data, dict) else None
+    if toc is None or toc == []:
+        logger.warning("%s has no table of contents. Using Markdown headings.", metadata.name)
+        return
+    if not isinstance(toc, list):
+        raise TypeError(f"Expected a table_of_contents list in {metadata}")
+
+    # Align in document order so repeated titles keep their own levels and an
+    # omitted heading cannot shift every following entry onto the wrong text.
+    entries = [
+        (item["heading_level"], item["title"]) for item in toc
+        if isinstance(item, dict) and isinstance(item.get("title"), str) and item["title"].strip()
+        and type(item.get("heading_level")) is int and 1 <= item["heading_level"] <= 6
+    ]
+    positions = list(headings)
+    matcher = SequenceMatcher(
+        None, [_title_key(t) for _, t in entries],
+        [_title_key(t) for _, t in headings.values()], autojunk=False,
+    )
+    matched = 0
+    for start, offset, size in matcher.get_matching_blocks():
+        for i in range(size):
+            pos = positions[offset + i]
+            headings[pos] = (entries[start + i][0], headings[pos][1])
+        matched += size
+    if matched != len(toc) or matched != len(headings):
+        logger.warning(
+            f"{metadata.name}: matched {matched} of {len(toc)} Marker entries to "
+            f"{len(headings)} Markdown headings. Unmatched headings keep their Markdown levels."
+        )
+
+
+def split_pages(markdown: Path, depth: int) -> list[Page]:
+    """Keep introductory text on its parent page and preserve deeper headings."""
+    lines = markdown.read_text(encoding="utf-8-sig").splitlines()
+    headings = {}
+    for pos, code in enumerate(fenced_lines(lines)):
+        if not code and (match := _ANY_HEADING_RE.match(lines[pos])):
+            headings[pos] = (len(match[1]), match[2])
+    metadata = metadata_path(markdown)
+    _apply_marker_levels(headings, metadata)
+    # Marker sometimes starts at H2. Treat the shallowest content level as chapters.
+    levels = [level for level, title in headings.values() if title.casefold() not in _TOC_TITLES]
+    first_level = min(levels, default=1)
+    if metadata.is_file() and depth > 1 and len(levels) > 1 and len(set(levels)) == 1:
+        logger.warning(
+            "Only one heading level found. Check heading_level in %s if you expected sections.",
+            metadata.name,
+        )
+    pages: list[Page] = []
+    roots: list[Page] = []
+    stack: list[Page] = []
+    skip_toc = False
+    for pos, line in enumerate(lines):
+        if pos in headings:
+            level, raw_title = headings[pos]
+            skip_toc = raw_title.casefold() in _TOC_TITLES
+            if skip_toc:
+                continue
+            level -= first_level - 1
+            explicit = re.search(r" \{#([^}]+)\}$", raw_title)
+            title = raw_title[:explicit.start()] if explicit else raw_title
+            while stack and stack[-1].level >= level:
                 stack.pop()
-            if 1 < level <= depth:
-                parent = stack[-1]
-                slug = _slugify(len(parent.children) + 1, title)
-                page = Page(title, f"{parent.stem}/{slug}", level)
-                parent.children.append(page)
+            if level <= depth or not stack:
+                siblings = stack[-1].children if stack else roots
+                slug = _slugify(len(siblings) + 1, title)
+                stem = f"{stack[-1].stem}/{slug}" if stack else slug
+                page = Page(title, stem, level)
+                siblings.append(page)
                 stack.append(page)
                 pages.append(page)
-            elif level == 1:
-                root.title = title
             anchor = explicit[1] if explicit else re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
             stack[-1].anchors.append(anchor)
-            line = line[stack[-1].level - 1:]
+            line = "#" * (level - stack[-1].level + 1) + " " + raw_title
+        elif skip_toc:
+            continue
+        elif not stack:
+            if not line.strip():
+                continue
+            intro = Page("Introduction", "01-introduction", 1)
+            pages.append(intro)
+            roots.append(intro)
+            stack.append(intro)
         stack[-1].lines.append(line)
     return pages
 
@@ -228,7 +163,7 @@ def split_sections(chapter: PdfChapter, depth: int) -> list[Page]:
 def find_extracted_markdown(input_path: Path, *, exclude_dir: Path | None = None) -> tuple[Path, Path]:
     """
     Locate `(md_file, assets_root)` from either a direct `.md` file
-    or an extracted MinerU/Marker output directory.
+    or a Marker output directory.
     """
     input_path = input_path.resolve()
     if input_path.is_file():
@@ -242,7 +177,7 @@ def find_extracted_markdown(input_path: Path, *, exclude_dir: Path | None = None
         path for path in input_path.rglob("*.md")
         if path.is_file() and exclude_dir not in path.parents
     )
-    md_file = max(candidates, key=lambda p: p.stat().st_size, default=None)
+    md_file = max(candidates, key=lambda p: (metadata_path(p).is_file(), p.stat().st_size), default=None)
     if md_file is None:
         raise FileNotFoundError(f"No .md file found under {input_path}")
     return md_file, md_file.parent
