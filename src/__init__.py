@@ -1,6 +1,6 @@
-"""Convert PDF books to mdBook with Marker."""
+"""Convert PDF books to mdBook using Marker chunks JSON output."""
 
-from .converter import convert_extracted_md
-from .extractor import extract_pdf
+from .marker import extract_pdf
+from .mdbook import convert_chunks
 
-__all__ = ["convert_extracted_md", "extract_pdf"]
+__all__ = ["convert_chunks", "extract_pdf"]
