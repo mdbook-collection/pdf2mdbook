@@ -18,7 +18,7 @@ dependencies = [
 pdf = ["marker-pdf>=2.2"]
 
 [project.scripts]
-pdf2mdbook = "pdf2mdbook.cli:main"
+pdf2mdbook = "pdf2mdbook.main:main"
 
 [tool.setuptools]
 packages = ["pdf2mdbook"]

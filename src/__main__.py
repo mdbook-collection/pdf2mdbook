@@ -1,5 +1,5 @@
 """Allow running the package with `python -m pdf2mdbook`."""
 
-from .cli import main
+from .main import main
 
 raise SystemExit(main())

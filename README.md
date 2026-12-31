@@ -23,30 +23,46 @@ may download models.
 Install [mdBook](https://rust-lang.github.io/mdBook/guide/installation.html) to
 render or preview the generated project.
 
-## Convert a PDF
+## Configure and run
+
+All runtime parameters are defined in `src/config.py`, and secrets /
+machine-specific environment variables live in `.env` (copy from `.env.example`):
+
+1. Copy `.env.example` to `.env` and fill in `OPENAI_API_KEY` (plus optional
+   `OPENAI_BASE_URL`, `OPENAI_MODEL`, and `SURYA_INFERENCE_*` settings).
+2. Edit `src/config.py` to set `COMMAND` (`"build"`, `"extract"`, or
+   `"convert"`), `INPUT_PDF` / `INPUT_CHUNKS`, `OUTPUT_DIR`, `MODE`, `USE_LLM`,
+   `TITLE`, `DEPTH`, etc.
+3. Run with no arguments:
 
 ```sh
-pdf2mdbook build input.pdf -o output --title "Book Title" --author "Author"
-mdbook serve output --dest-dir "$(mktemp -d)"
+python src/main.py
+# or: python -m src.main
+# or: python -m pdf2mdbook
+# or: pdf2mdbook
 ```
 
-`pdf2mdbook build` runs extraction and conversion. By default the intermediate
-Marker output for `output` is kept in `.output-extracted/` next to it. Use
-`--work-dir` to choose a different location.
+By default `COMMAND = "build"` runs extraction and conversion, keeping the
+intermediate Marker output for `OUTPUT_DIR` in `.{OUTPUT_DIR.name}-extracted/`
+next to it. Set `WORK_DIR` in `src/config.py` to choose a different location.
 
-To run the steps independently, or reuse an existing `chunks` extraction:
+To run the steps independently, set `COMMAND = "extract"` or
+`COMMAND = "convert"` in `src/config.py`, and preview with:
 
 ```sh
-pdf2mdbook extract input.pdf -o extracted
-pdf2mdbook convert extracted -o output --title "Book Title" --repo https://github.com/owner/book
-mdbook build output --dest-dir "$(mktemp -d)"
+mdbook serve <output_dir> --dest-dir "$(mktemp -d)"
 ```
 
 Both `build` and `extract` run `marker_single --output_format chunks` and let
-Marker choose the mode by default. Use `--mode` to select `auto`, `fast`,
-`balanced`, `vllm` or `no_ocr`. For a PDF with a reliable text layer, try
-`--mode no_ocr` if the default mode gives every heading the same level. This
-mode can miss equations and scanned content.
+Marker choose the mode by default. Set `MODE` to `auto`, `fast`, `balanced`,
+`vllm` or `no_ocr`. For a PDF with a reliable text layer, try `no_ocr` if the
+default mode gives every heading the same level. This mode can miss equations
+and scanned content.
+
+To enable Marker's LLM processors (for heading levels, tables, equations, etc.),
+set `USE_LLM = True` and `LLM_SERVICE = "marker.services.openai.OpenAIService"`
+in `src/config.py`, keep `OPENAI_IMAGE_FORMAT = "png"` for compatibility, and
+put `OPENAI_API_KEY` (plus `OPENAI_BASE_URL` / `OPENAI_MODEL`) in `.env`.
 
 ## Check the outline
 
@@ -112,7 +128,8 @@ Package layout:
 
 ```text
 src/
-├── cli.py        # CLI argument parsing and command orchestration
+├── config.py     # Runtime parameters and .env loader
+├── main.py       # Zero-argument entrypoint and orchestration
 ├── marker.py     # marker_single invocation and chunks JSON discovery
 ├── chunks.py     # chunks JSON / _meta.json loading and filtering
 ├── outline.py    # Page tree construction, slugs, and anchors
@@ -124,5 +141,5 @@ Run from the repository after installing with `pip install -e .`, or run directl
 without installing:
 
 ```sh
-python3 -m src.cli --help
+python src/main.py
 ```

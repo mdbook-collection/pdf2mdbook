@@ -5,7 +5,9 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+.venv/
 
 .DS_Store
+.env
 example/
 tests/
