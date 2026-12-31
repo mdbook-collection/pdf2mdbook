@@ -1,0 +1,18 @@
+[package]
+name = "pdf2mdbook-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pdf2mdbook"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+pdf2mdbook-core = { path = "../pdf2mdbook-core" }
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

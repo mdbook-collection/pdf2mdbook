@@ -1,0 +1,3 @@
+rust_input: crate::api
+rust_root: ../../crates/pdf2mdbook-ffi/
+dart_output: lib/src/rust
